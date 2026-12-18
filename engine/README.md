@@ -30,6 +30,7 @@ Kendi veri kaynağınızdan aynı alanlara sahip bir nesne oluşturmanız yeterl
 
 ## Dikkat edilecekler
 - **Veri tarihi:** `setDataDate`, kupon takvimini kuran Excel nakit akışının çekildiği tarihtir. Veri yenilenince güncellenmelidir.
-- **Doğrulama:** Birikmiş faiz XS1772390628'de Bloomberg YAS ile birebir tuttu. Aynı kıymette getiri YAS'tan 4,6 baz puan farklıdır (nedeni bulunamadı). Diğer kıymetler Bloomberg ile karşılaştırılmadı.
+- **Son kupon dönemi:** Tek ödeme kaldığında (süre en fazla bir kupon dönemi) getiri basit faizle hesaplanır, `yieldAnnualEquivalent` yıllık bileşik eşdeğeridir. XS1772390628 için YAS ile birebir doğrulandı (%15,781957 / %16,864686).
+- **Doğrulama:** "Maturity" (vadeye) seçimi için aynı kıymette YAS'tan 4,6 baz puan fark var (nedeni bulunamadı). Diğer kıymetler Bloomberg ile karşılaştırılmadı.
 - **Varsayımlar:** Floating/değişken kuponlu kıymetlerde güncel kupon sabit kabul edilir. Amortismanlı yapılar modelde yoktur (ana para vadede ödenir).
 - Tarihler UTC gece yarısı olarak işlenir; saat dilimi etkisi yoktur.

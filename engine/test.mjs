@@ -23,6 +23,11 @@ for (const c of exp.cases) {
   check(eq(r.dirtyPrice, c.dirty), `${tag} kirli fiyat`);
   check(r.flows.length === c.n, `${tag} akış sayısı ${r.flows.length} != ${c.n}`);
   check(r.endDate.toISOString().slice(0, 10) === c.end, `${tag} bitiş tarihi`);
+  if (c.yas) {
+    // Bloomberg YAS ile doğrulanmış değerler (son kupon dönemi, basit faiz): 6 haneye kadar tutmalı
+    check(eq(r.yield, c.yas.yield, 5e-9), `${tag} YAS getiri ${r.yield} != ${c.yas.yield}`);
+    check(eq(r.yieldAnnualEquivalent, c.yas.annualEq, 5e-9), `${tag} YAS yıllık eşdeğer ${r.yieldAnnualEquivalent}`);
+  }
   // gidiş-dönüş: getiriden fiyata, aynı temiz fiyatı vermeli
   const back = analyze(b, { yield: r.yield, settlement: c.settlement, mode: c.mode });
   check(eq(back.cleanPrice, c.price, 1e-6), `${tag} getiriden fiyata ${back.cleanPrice}`);

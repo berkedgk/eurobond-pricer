@@ -39,6 +39,11 @@
  *      X[0] = (e - t) / dönem uzunluğu ;  X[j] = X[j-1] + 1 (düzensiz dönemde gün oranı)
  *      kirli fiyat = toplam_j [ (kupon_j + anapara_j) / (1 + y/f) ^ X_j ]
  *      y, [-%90, %500] aralığında ikiye bölme (bisection) ile 200 adımda bulunur. f=0 ise f=1.
+ *      Son kupon dönemi (tek ödeme kaldı, süre en fazla bir kupon dönemi): piyasa uygulaması gereği
+ *      BASİT FAİZ: y = (son ödeme / kirli fiyat - 1) * f / X[0]  (30E'de = (...) * 360 / gün).
+ *      Yıllık bileşik eşdeğeri: (1 + y*X[0]/f) ^ (f/X[0]) - 1  (YAS "Equiv 1/Yr").
+ *      Bloomberg YAS ile doğrulandı: XS1772390628, takas 22.12.2026, fiyat 99,219, call 20.02.2027 ->
+ *      getiri %15,781957, yıllık eşdeğer %16,864686 (YAS ile birebir).
  *   6) Getiriden fiyata : yukarıdaki toplam, temiz fiyat = kirli fiyat - ai
  *   7) Call'a göre (mode "c") : akış call tarihinde kesilir, anapara = call fiyatı (yoksa 100).
  *      Call tarihi kupon günü değilse son kupondan call'a gün oranıyla kısmi kupon eklenir.
@@ -47,10 +52,11 @@
  *   9) Müşteri tutarı : nominal = taban(tutar / (kirli fiyat/100) / 1000) * 1000
  *
  * DOĞRULAMA DURUMU
- *   Birikmiş faiz XS1772390628'de Bloomberg YAS ile birebir tuttu (24.113,11).
- *   Aynı kıymette getiri YAS'a göre 4,6 baz puan farklı çıktı (YAS %12,2026; bu motor %12,2485);
- *   nedeni bulunamadı. Diğer kıymetler Bloomberg ile karşılaştırılmadı. Resmî kullanımdan önce
- *   kurumun yöntemiyle karşılaştırın.
+ *   XS1772390628 (call'a göre, son kupon dönemi, takas 22.12.2026, fiyat 99,219): birikmiş faiz,
+ *   kirli fiyat, basit faiz getirisi ve yıllık eşdeğer YAS ile birebir tuttu.
+ *   Açık nokta: aynı kıymette "Maturity" (vadeye) seçilince YAS %12,2026 verdi (fiyat 99, takas 06.11.2026);
+ *   bu motorun "vadeye/ilk yeniden belirleme" hesabı %12,2485 veriyor (4,6 baz puan); nedeni bulunamadı.
+ *   Diğer kıymetler Bloomberg ile karşılaştırılmadı. Resmî kullanımdan önce kurumun yöntemiyle karşılaştırın.
  */
 const D = (s) => new Date(s + "T00:00:00Z"),
   DAY = 864e5,
@@ -308,24 +314,33 @@ function calc(b, px, st, yIn, mode) {
   };
   const X = [w];
   for (let j = 1; j < flows.length; j++) X.push(X[j - 1] + ux(j));
+  // Son kupon dönemi (tek ödeme kaldı ve süre bir dönemi aşmıyor): piyasa uygulaması gereği basit faiz.
+  const one = flows.length === 1 && X[0] > 0 && X[0] <= 1.000001;
   let dirty = px + ai;
-  const pv = (y) => flows.reduce((t, x, j) => t + (x.cpn + x.pr) / Math.pow(1 + y / f, X[j]), 0);
+  const pv = one
+    ? (y) => (flows[0].cpn + flows[0].pr) / (1 + (y * X[0]) / f)
+    : (y) => flows.reduce((t, x, j) => t + (x.cpn + x.pr) / Math.pow(1 + y / f, X[j]), 0);
   if (yIn != null) {
     dirty = pv(yIn);
     px = dirty - ai;
   }
   let lo = -0.9,
     hi = 5;
-  for (let n = 0; n < 200; n++) {
-    const mm = (lo + hi) / 2;
-    if (pv(mm) > dirty) lo = mm;
-    else hi = mm;
-  }
+  if (!one || yIn != null)
+    for (let n = 0; n < 200; n++) {
+      const mm = (lo + hi) / 2;
+      if (pv(mm) > dirty) lo = mm;
+      else hi = mm;
+    }
+  const yy = yIn != null ? yIn : one ? ((flows[0].cpn + flows[0].pr) / dirty - 1) * f / X[0] : (lo + hi) / 2;
+  const yeq = one ? Math.pow(1 + (yy * X[0]) / f, f / X[0]) - 1 : null;
   return {
     ai,
     dirty,
     px,
-    y: yIn != null ? yIn : (lo + hi) / 2,
+    y: yy,
+    simple: one,
+    yeq,
     flows,
     end,
     pp,
@@ -500,6 +515,8 @@ function analyze(bond, input) {
     dirtyPrice: r.dirty,
     accrued: r.ai,
     yield: r.y,
+    yieldAnnualEquivalent: r.yeq, // yalnızca son kupon döneminde (basit faiz) dolu
+    simpleYield: r.simple,
     amount: nominal != null ? (r.dirty / 100) * nominal : null,
     flows: r.flows.map((f) => ({ date: f.d, coupon: f.cpn, principal: f.pr })),
     endDate: r.end,
