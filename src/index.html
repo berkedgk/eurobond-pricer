@@ -55,6 +55,12 @@ Fiyatlar 100 nominal başınadır. f = yılda kupon sayısı (12 / kupon sıklı
    Çözüm yöntemi: [-%90, %500] aralığında ikiye bölme (bisection), 200 adım.
    Kupon sıklığı 0 ise f = 1 alınır.
 
+   Son kupon dönemi (tek ödeme kaldı, süre en fazla bir kupon dönemi): piyasa uygulaması gereği BASİT FAİZ:
+   y = (son ödeme / kirli fiyat - 1) * f / X[0]   (30E'de = (...) * 360 / gün).
+   Yıllık bileşik eşdeğeri: (1 + y*X[0]/f) ^ (f/X[0]) - 1   (YAS "Equiv 1/Yr").
+   Bloomberg YAS ile doğrulandı: XS1772390628, takas 22.12.2026, fiyat 99,219, call 20.02.2027 ->
+   getiri %15,781957, yıllık eşdeğer %16,864686 (YAS ile birebir).
+
 6) Getiriden fiyata
    kirli fiyat = yukarıdaki toplam (verilen y için), temiz fiyat = kirli fiyat - ai
 
@@ -1662,24 +1668,33 @@ function calc(b, px, st, yIn, mode) {
   };
   const X = [w];
   for (let j = 1; j < flows.length; j++) X.push(X[j - 1] + ux(j));
+  // Son kupon dönemi (tek ödeme kaldı ve süre bir dönemi aşmıyor): piyasa uygulaması gereği basit faiz.
+  const one = flows.length === 1 && X[0] > 0 && X[0] <= 1.000001;
   let dirty = px + ai;
-  const pv = (y) => flows.reduce((t, x, j) => t + (x.cpn + x.pr) / Math.pow(1 + y / f, X[j]), 0);
+  const pv = one
+    ? (y) => (flows[0].cpn + flows[0].pr) / (1 + (y * X[0]) / f)
+    : (y) => flows.reduce((t, x, j) => t + (x.cpn + x.pr) / Math.pow(1 + y / f, X[j]), 0);
   if (yIn != null) {
     dirty = pv(yIn);
     px = dirty - ai;
   }
   let lo = -0.9,
     hi = 5;
-  for (let n = 0; n < 200; n++) {
-    const mm = (lo + hi) / 2;
-    if (pv(mm) > dirty) lo = mm;
-    else hi = mm;
-  }
+  if (!one || yIn != null)
+    for (let n = 0; n < 200; n++) {
+      const mm = (lo + hi) / 2;
+      if (pv(mm) > dirty) lo = mm;
+      else hi = mm;
+    }
+  const yy = yIn != null ? yIn : one ? ((flows[0].cpn + flows[0].pr) / dirty - 1) * f / X[0] : (lo + hi) / 2;
+  const yeq = one ? Math.pow(1 + (yy * X[0]) / f, f / X[0]) - 1 : null;
   return {
     ai,
     dirty,
     px,
-    y: yIn != null ? yIn : (lo + hi) / 2,
+    y: yy,
+    simple: one,
+    yeq,
     flows,
     end,
     pp,
@@ -2308,6 +2323,10 @@ if (typeof document !== "undefined") {
         "Uzun ilk kupon: faiz ihraç tarihinden işler, ilk kupon " + fd(r.first) + " tarihinde ödenir.",
       );
     if (b.ct === "FLOATING") inf.push("Değişken kuponlu: Excel’deki güncel kupon oranı sabit kabul edildi.");
+    if (r.simple)
+      inf.push(
+        "Son kupon dönemi: getiri basit faizle hesaplanır (yıllık bileşik eşdeğeri %" + nf(r.yeq * 100, 4) + ").",
+      );
     if (MD !== "c")
       inf.push(
         "Vadeye göre getiri, kıymetin call edilmeyeceği ve nakit akışının getiri satırında belirtilen tarihe kadar devam ederek o tarihte 100 fiyattan itfa edileceği varsayımıyla hesaplanmıştır.",
